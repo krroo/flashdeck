@@ -12,6 +12,7 @@ const S = {
   settings: { fs: 1, order: 'seq', scope: 'due', group: '', deckId: null },
   view: 'home',
   session: null,
+  sessions: {}, // 끝내지 않은 학습 위치: key → {queue, base, pos, stats, requeued, label, savedAt}
   list: { kind: 'wrong', q: '', topic: '' },
   dbOk: true,
   persisted: null,
@@ -29,6 +30,7 @@ async function loadAll() {
     const st = await db.getMeta('settings', null);
     if (st) Object.assign(S.settings, st);
     S.lastBackup = await db.getMeta('lastBackup', null);
+    S.sessions = (await db.getMeta('sessions', null)) || {};
     S.decks = await db.getAll('decks');
     for (const p of await db.getAll('progress')) S.progress.set(p.key, p);
   } catch (e) {
@@ -247,7 +249,67 @@ function topicList() {
 
 /* ---------- 학습 세션 시작 ---------- */
 
+/* ---------- 이어서 하기: 범위별 진행 위치 저장 ---------- */
+
+// 범위 키: 덱 + 그룹 필터 + (전체 | 카테고리 | 오답노트)
+const keyAll = () => `${S.deck.id}|${S.settings.group}|all`;
+const keyTopic = (topic) => `${S.deck.id}|${S.settings.group}|t:${topic}`;
+const keyWrong = () => `${S.deck.id}|wrong`;
+
+function saveSessions() {
+  if (S.dbOk) db.setMeta('sessions', S.sessions).catch(() => {});
+}
+
+function dropSession(key) {
+  if (key && S.sessions[key]) { delete S.sessions[key]; saveSessions(); }
+}
+
+function dropDeckSessions(deckId) {
+  let changed = false;
+  for (const k of Object.keys(S.sessions)) if (k.startsWith(deckId + '|')) { delete S.sessions[k]; changed = true; }
+  if (changed) saveSessions();
+}
+
+// 학습 화면이 그려질 때마다 현재 위치 저장 (끝까지 마치면 삭제)
+function persistSession(s) {
+  if (!s?.key) return;
+  // 첫 문제에서 바로 나간 경우는 이어 할 게 없으니 저장하지 않음
+  if (s.pos === 0 || s.pos >= s.queue.length) { dropSession(s.key); return; }
+  S.sessions[s.key] = {
+    queue: s.queue, base: s.base, pos: s.pos, stats: s.stats, label: s.label,
+    requeued: [...s.requeued], savedAt: Date.now(),
+  };
+  saveSessions();
+}
+
+// 저장된 위치를 현재 덱 기준으로 정리 (덱을 다시 가져와 없어진 문제는 빼고 위치 보정)
+function savedSession(key) {
+  const v = key && S.sessions[key];
+  if (!v) return null;
+  const ok = (id) => S.cardMap.has(id);
+  const pos = v.queue.slice(0, v.pos).filter(ok).length;
+  const queue = v.queue.filter(ok);
+  if (pos === 0 || pos >= queue.length) return null;
+  return { ...v, pos, queue, base: v.base.filter(ok) };
+}
+
 function startStudy(cards, label, opts = {}) {
+  if (opts.key && !opts.fresh) {
+    const v = savedSession(opts.key);
+    if (v) {
+      S.session = {
+        queue: v.queue, base: v.base, pos: v.pos, label: v.label || label, key: opts.key,
+        stats: v.stats || { 1: 0, 2: 0, 3: 0 }, requeued: new Map(v.requeued || []), cur: null, from: S.view,
+      };
+      go('study', { replace: S.view === 'study' });
+      toast(`${v.pos + 1}번째 문제부터 이어서 해요`, {
+        label: '처음부터',
+        run: () => { dropSession(opts.key); startStudy(cards, label, { ...opts, fresh: true }); },
+      });
+      return;
+    }
+  }
+  if (opts.key) dropSession(opts.key);
   const mode = opts.mode || S.settings.scope;
   const order = opts.order || S.settings.order;
   let ids = buildQueue(cards, prog, { mode, order });
@@ -263,14 +325,20 @@ function startStudy(cards, label, opts = {}) {
     if (i > 0) ids = order === 'random' ? [opts.startId, ...shuffle(ids.filter((x) => x !== opts.startId))] : ids.slice(i).concat(ids.slice(0, i));
   }
   S.session = {
-    queue: [...ids], base: [...ids], pos: 0, label,
+    queue: [...ids], base: [...ids], pos: 0, label, key: opts.key || null,
     stats: { 1: 0, 2: 0, 3: 0 }, requeued: new Map(), cur: null, from: S.view,
   };
-  go('study');
+  go('study', { replace: S.view === 'study' });
 }
 
-function startTopic(topic) {
-  startStudy(groupCards().filter((c) => c.topic === topic), topic);
+function startTopic(topic, fresh = false) {
+  startStudy(groupCards().filter((c) => c.topic === topic), topic, { key: keyTopic(topic), fresh });
+}
+
+// 저장된 진행 위치 요약 (홈 버튼·카테고리 표시용)
+function progressOf(key) {
+  const v = savedSession(key);
+  return v ? { n: v.pos + 1, total: v.queue.length } : null;
 }
 
 /* ---------- 홈 ---------- */
@@ -331,7 +399,14 @@ function homeView() {
     h('ul', { class: 'stats' },
       stat('외움', st.mem, 's-mem'), stat('애매', st.unsure, 's-unsure'),
       stat('못 외움', st.bad, 's-bad'), stat('새 카드', st.fresh, 's-fresh'))));
-  page.append(h('button', { class: 'btn primary block', onclick: () => startStudy(cards, '전체') }, '학습 시작'));
+  const resume = progressOf(keyAll());
+  page.append(h('button', { class: 'btn primary block', onclick: () => startStudy(cards, '전체', { key: keyAll() }) },
+    resume ? h('span', {}, '이어서 학습', h('span', { class: 'btn-meta' }, `${resume.n} / ${resume.total}`)) : '학습 시작'));
+  if (resume) {
+    page.append(h('div', { class: 'restart-row' }, h('button', {
+      class: 'link subtle-link', onclick: () => startStudy(cards, '전체', { key: keyAll(), fresh: true }),
+    }, '처음부터 시작')));
+  }
 
   page.append(h('div', { class: 'controls' },
     seg('순서', [['seq', '순서대로'], ['random', '랜덤']], S.settings.order, (v) => { S.settings.order = v; saveSettings(); render(); }),
@@ -346,14 +421,18 @@ function homeView() {
   }
 
   page.append(h('h2', { class: 'secthead' }, '카테고리'));
-  page.append(h('div', { class: 'group' }, topicList().map((t) => h('button', { class: 'cat', onclick: () => startTopic(t.topic) },
-    h('div', { class: 'cat-main' },
-      h('div', { class: 'cat-line' },
-        h('span', { class: 'cat-name' }, t.topic),
-        h('span', { class: 'cat-pct' }, `${t.st.total ? Math.round((t.st.mem / t.st.total) * 100) : 0}%`)),
-      h('div', { class: 'cat-sub' }, `${t.st.total}장 · 오늘 복습 ${t.st.due}장`),
-      meter(t.st)),
-    icon('next', 18)))));
+  page.append(h('div', { class: 'group' }, topicList().map((t) => {
+    const rp = progressOf(keyTopic(t.topic));
+    return h('button', { class: 'cat', onclick: () => startTopic(t.topic) },
+      h('div', { class: 'cat-main' },
+        h('div', { class: 'cat-line' },
+          h('span', { class: 'cat-name' }, t.topic),
+          h('span', { class: 'cat-pct' }, `${t.st.total ? Math.round((t.st.mem / t.st.total) * 100) : 0}%`)),
+        h('div', { class: 'cat-sub' }, `${t.st.total}장 · 오늘 복습 ${t.st.due}장`,
+          rp ? h('span', { class: 'cat-resume' }, ` · ${rp.n} / ${rp.total} 이어서`) : null),
+        meter(t.st)),
+      icon('next', 18));
+  })));
   return page;
 }
 
@@ -362,6 +441,7 @@ function homeView() {
 function studyView() {
   const s = S.session;
   if (!s) return homeView();
+  persistSession(s);
   if (s.pos >= s.queue.length) return finishView();
   const id = s.queue[s.pos];
   const card = S.cardMap.get(id);
@@ -744,7 +824,7 @@ function listView() {
     startWrap.replaceChildren(...[
       h('button', {
         class: 'btn primary wide',
-        onclick: () => startStudy(cards, isWrong() ? '오답노트' : '검색 결과', { mode: 'all' }),
+        onclick: () => startStudy(cards, isWrong() ? '오답노트' : '검색 결과', { mode: 'all', key: isWrong() && !L.q && !L.topic ? keyWrong() : null }),
       }, icon('play', 18), `${isWrong() ? '오답 ' : ''}${cards.length}장 연속 학습`),
       isWrong() ? h('div', { class: 'edit-row' },
         h('span', { class: 'edit-hint' }, '왼쪽으로 밀면 빼기 · 길게 누르면 선택'),
@@ -885,6 +965,7 @@ async function restoreBackup(file) {
           await db.putMany('decks', data.decks);
           await db.putMany('progress', data.progress.filter((p) => p?.key && p.deckId));
           await db.setMeta('settings', { ...S.settings, ...(data.settings || {}) });
+          await db.setMeta('sessions', {});
           await loadAll();
           applyFs();
           S.session = null;
@@ -935,6 +1016,7 @@ function settingsView() {
             label: '진행 초기화', danger: true, run: async () => {
               await db.deleteProgressOfDeck(d.id).catch(() => {});
               for (const k of [...S.progress.keys()]) if (k.startsWith(d.id + '|')) S.progress.delete(k);
+              dropDeckSessions(d.id);
               render(); toast('진행 기록을 초기화했어요');
             },
           }]),
@@ -947,6 +1029,7 @@ function settingsView() {
               await db.deleteProgressOfDeck(d.id).catch(() => {});
               S.decks = S.decks.filter((x) => x.id !== d.id);
               for (const k of [...S.progress.keys()]) if (k.startsWith(d.id + '|')) S.progress.delete(k);
+              dropDeckSessions(d.id);
               pickDeck(S.settings.deckId); saveSettings(); render(); toast('삭제했어요');
             },
           }]),
