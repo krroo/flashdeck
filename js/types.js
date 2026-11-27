@@ -84,6 +84,14 @@ function choiceRenderer(type) {
         if (confirm) confirm.remove();
       }
 
+      // 채점 도장: 화면에 보이는 보기 글자 기준 (예: ANSWER C, ANSWER A·C, ANSWER TRUE)
+      function stamp() {
+        const ans = type === 'truefalse'
+          ? (card.correct ? 'TRUE' : 'FALSE')
+          : opts.map((o, i) => (correctSet.has(o.idx) ? 'ABCDEFGH'[i] : null)).filter(Boolean).join('·');
+        return h('span', { class: 'stamp', 'aria-label': '정답 ' + ans }, 'ANSWER ' + ans);
+      }
+
       function grade() {
         if (locked) return;
         if (!picked.size) return;
@@ -91,8 +99,9 @@ function choiceRenderer(type) {
         const ok = picked.size === correctSet.size && [...picked].every((x) => correctSet.has(x));
         markAll();
         result.replaceChildren(
-          ...[h('div', { class: 'verdict ' + (ok ? 'ok' : 'bad') }, icon(ok ? 'check' : 'x', 20), ok ? ' 정답입니다' : ' 오답입니다'),
-            card.explanation ? h('div', { class: 'expl' }, card.explanation) : null].filter(Boolean),
+          ...[h('div', { class: 'verdict-row' },
+            h('div', { class: 'verdict ' + (ok ? 'ok' : 'bad') }, icon(ok ? 'check' : 'x', 18), ok ? ' 정답' : ' 오답'), stamp()),
+          card.explanation ? h('div', { class: 'expl' }, card.explanation) : null].filter(Boolean),
         );
         ctl.done({ correct: ok, rating: ok ? undefined : 1 });
       }
@@ -102,7 +111,8 @@ function choiceRenderer(type) {
         if (locked) return;
         locked = true;
         markAll();
-        if (card.explanation) result.replaceChildren(h('div', { class: 'expl' }, card.explanation));
+        result.replaceChildren(...[h('div', { class: 'verdict-row' }, h('span'), stamp()),
+          card.explanation ? h('div', { class: 'expl' }, card.explanation) : null].filter(Boolean));
         ctl.done({});
       }
 

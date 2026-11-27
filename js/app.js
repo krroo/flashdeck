@@ -300,6 +300,7 @@ function homeView() {
 
   page.append(h('header', { class: 'pagehead' },
     h('div', { class: 'grow' },
+      h('div', { class: 'eyebrow' }, 'FLASHDECK'),
       S.decks.length > 1
         ? h('label', { class: 'deckpick' },
           h('select', {
@@ -314,18 +315,18 @@ function homeView() {
     }, icon('search', 20))));
 
   const pct = st.total ? Math.round((st.mem / st.total) * 100) : 0;
-  const stat = (label, n, cls) => h('li', { class: cls }, h('b', {}, String(n)), h('span', {}, label));
+  const stat = (label, n, cls) => h('li', { class: cls }, h('span', {}, label), h('b', {}, String(n)));
   page.append(h('section', { class: 'hero' },
     h('div', { class: 'hero-top' },
       ring(st),
       h('div', { class: 'hero-text' },
         h('div', { class: 'hero-k' }, '오늘 복습'),
         h('div', { class: 'hero-n' }, String(st.due), h('span', {}, '장')),
-        h('div', { class: 'hero-s' }, `전체 ${st.total}장 중 ${pct}% 외움`))),
+        h('div', { class: 'hero-s' }, `${st.total}장 중 `, h('em', {}, `${pct}% 외움`)))),
     h('ul', { class: 'stats' },
-      stat('외움', st.mem, 's-mem'), stat('애매함', st.unsure, 's-unsure'),
-      stat('못 외움', st.bad, 's-bad'), stat('새 카드', st.fresh, 's-fresh')),
-    h('button', { class: 'btn primary block', onclick: () => startStudy(cards, '전체') }, '학습 시작')));
+      stat('외움', st.mem, 's-mem'), stat('애매', st.unsure, 's-unsure'),
+      stat('못 외움', st.bad, 's-bad'), stat('새 카드', st.fresh, 's-fresh'))));
+  page.append(h('button', { class: 'btn primary block', onclick: () => startStudy(cards, '전체') }, '학습 시작'));
 
   page.append(h('div', { class: 'controls' },
     seg('순서', [['seq', '순서대로'], ['random', '랜덤']], S.settings.order, (v) => { S.settings.order = v; saveSettings(); render(); }),
@@ -389,7 +390,9 @@ function studyView() {
       if (rd.tapToReveal && !cur.done) cur.ctrl.reveal();
     },
   },
-  h('div', { class: 'cardmeta' }, h('span', {}, `${card.group} · ${card.topic}`), ratingBadge(p)),
+  h('div', { class: 'cardmeta' },
+    h('span', {}, `${card.group} · ${card.topic}`),
+    h('span', { class: 'cm-r' }, ratingBadge(p), h('span', { class: 'qno' }, 'Q.' + String(S.deck.cards.indexOf(card) + 1).padStart(3, '0')))),
   body);
   attachSwipe(flash, s);
 
