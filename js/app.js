@@ -96,13 +96,18 @@ const uniq = (arr) => [...new Set(arr)];
 /* ---------- 공용 UI ---------- */
 
 let toastT;
-function toast(msg) {
+// action: { label, run } 을 주면 '되돌리기' 같은 버튼이 붙고 조금 더 오래 보임
+function toast(msg, action) {
   let t = document.querySelector('.toast');
   if (!t) { t = h('div', { class: 'toast', role: 'status' }); document.body.append(t); }
-  t.textContent = msg;
+  t.replaceChildren(...[h('span', {}, msg), action ? h('button', {
+    class: 'toast-act',
+    onclick: () => { t.classList.remove('show'); clearTimeout(toastT); action.run(); },
+  }, action.label) : null].filter(Boolean));
+  t.classList.toggle('has-act', !!action);
   t.classList.add('show');
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('show'), 2600);
+  toastT = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2600);
 }
 
 function modal(title, content, buttons = [{ label: '확인', primary: true }]) {
@@ -580,6 +585,27 @@ function answerPlain(card) {
   return answerNodes(card);
 }
 
+// 오답노트에서 빼기: 그 카드의 평가 기록을 지워 '새 카드'로 되돌림. 되돌리기용으로 지운 기록을 반환
+async function clearRecords(ids) {
+  const removed = [];
+  for (const id of ids) {
+    const key = S.deck.id + '|' + id;
+    const p = S.progress.get(key);
+    if (!p) continue;
+    removed.push(p);
+    S.progress.delete(key);
+  }
+  if (S.dbOk && removed.length) {
+    await Promise.all(removed.map((p) => db.del('progress', p.key))).catch((e) => toast('저장 실패: ' + e.message));
+  }
+  return removed;
+}
+
+async function restoreRecords(recs) {
+  for (const p of recs) S.progress.set(p.key, p);
+  if (S.dbOk && recs.length) await db.putMany('progress', recs).catch((e) => toast('저장 실패: ' + e.message));
+}
+
 function listView() {
   const L = S.list;
   const page = h('div', { class: 'page' });
@@ -592,7 +618,109 @@ function listView() {
 
   const countEl = h('div', { class: 'sub' });
   const startWrap = h('div', { class: 'startwrap' });
-  const itemsEl = h('div', { class: 'items' });
+  const itemsEl = h('div', { class: 'items' + (isWrong() ? ' editable' : '') });
+  const selBar = h('div', { class: 'selbar', hidden: true });
+  const sel = { on: false, ids: new Set() };
+
+  // 지우고 '되돌리기' 토스트까지
+  async function removeIds(ids, msg) {
+    const removed = await clearRecords(ids);
+    if (!removed.length) return;
+    draw();
+    toast(msg || `${removed.length}장을 오답노트에서 뺐어요`, {
+      label: '되돌리기',
+      run: async () => { await restoreRecords(removed); draw(); toast('되돌렸어요'); },
+    });
+  }
+
+  function exitSelect() {
+    sel.on = false;
+    sel.ids.clear();
+    draw();
+  }
+
+  function drawSelBar(cards) {
+    selBar.hidden = !sel.on;
+    if (!sel.on) { selBar.replaceChildren(); return; }
+    const all = cards.length > 0 && cards.every((c) => sel.ids.has(c.id));
+    selBar.replaceChildren(
+      h('button', { class: 'iconbtn', 'aria-label': '선택 취소', onclick: exitSelect }, icon('x', 20)),
+      h('span', { class: 'sel-n' }, `${sel.ids.size}개 선택`),
+      h('button', {
+        class: 'btn small',
+        onclick: () => { if (all) sel.ids.clear(); else cards.forEach((c) => sel.ids.add(c.id)); draw(); },
+      }, all ? '선택 해제' : '전체 선택'),
+      h('button', {
+        class: 'btn small danger', disabled: !sel.ids.size,
+        onclick: () => { const ids = [...sel.ids]; sel.on = false; sel.ids.clear(); removeIds(ids); },
+      }, icon('trash', 16), '빼기'));
+  }
+
+  // 길게 누르기(선택 모드) + 왼쪽 스와이프(바로 빼기). 세로 스크롤은 touch-action: pan-y 로 유지
+  function attachItemGestures(wrap, item, c, open) {
+    let st = null;
+    let timer = null;
+    let dragging = false;
+    let suppress = 0;
+    const cancelPress = () => { clearTimeout(timer); timer = null; };
+    const snap = () => { item.style.transition = 'transform .2s cubic-bezier(.2,.8,.2,1)'; item.style.transform = ''; wrap.classList.remove('dragging'); };
+    item.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
+      st = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      dragging = false;
+      cancelPress();
+      timer = setTimeout(() => {
+        timer = null;
+        if (!st || dragging) return;
+        suppress = Date.now();
+        navigator.vibrate?.(12);
+        sel.on = true;
+        sel.ids.add(c.id);
+        st = null;
+        draw();
+      }, 480);
+    });
+    item.addEventListener('pointermove', (e) => {
+      if (!st || e.pointerId !== st.id) return;
+      const dx = e.clientX - st.x;
+      const dy = e.clientY - st.y;
+      if (!dragging) {
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) cancelPress();
+        if (sel.on || dx > -10 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+        dragging = true;
+        wrap.classList.add('dragging');
+      }
+      item.style.transition = 'none';
+      item.style.transform = `translateX(${Math.min(0, dx)}px)`;
+      wrap.classList.toggle('armed', dx < -100);
+    });
+    const end = (e) => {
+      cancelPress();
+      if (!st || (e && e.pointerId !== st.id)) { st = null; return; }
+      const dx = e ? e.clientX - st.x : 0;
+      st = null;
+      if (!dragging) return;
+      dragging = false;
+      suppress = Date.now();
+      if (dx < -100) {
+        item.style.transition = 'transform .18s ease-in';
+        item.style.transform = 'translateX(-110%)';
+        setTimeout(() => removeIds([c.id], '오답노트에서 뺐어요'), 170);
+      } else snap();
+    };
+    item.addEventListener('pointerup', end);
+    item.addEventListener('pointercancel', () => { cancelPress(); st = null; if (dragging) { dragging = false; snap(); } });
+    item.addEventListener('contextmenu', (e) => e.preventDefault());
+    item.addEventListener('click', (e) => {
+      if (Date.now() - suppress < 450) { e.stopPropagation(); return; }
+      if (sel.on) {
+        if (sel.ids.has(c.id)) sel.ids.delete(c.id); else sel.ids.add(c.id);
+        draw();
+        return;
+      }
+      open();
+    });
+  }
 
   function filtered() {
     const q = L.q.trim().toLowerCase();
@@ -610,10 +738,23 @@ function listView() {
     countEl.textContent = isWrong()
       ? `못 외움 ${st.bad} · 애매함 ${st.unsure} — 표시 ${cards.length}장`
       : `표시 ${cards.length}장 / 전체 ${S.deck.cards.length}장`;
-    startWrap.replaceChildren(h('button', {
-      class: 'btn primary wide',
-      onclick: () => startStudy(cards, isWrong() ? '오답노트' : '검색 결과', { mode: 'all' }),
-    }, icon('play', 18), `${isWrong() ? '오답 ' : ''}${cards.length}장 연속 학습`));
+    for (const id of [...sel.ids]) if (!cards.some((c) => c.id === id)) sel.ids.delete(id);
+    drawSelBar(cards);
+    startWrap.hidden = sel.on;
+    startWrap.replaceChildren(...[
+      h('button', {
+        class: 'btn primary wide',
+        onclick: () => startStudy(cards, isWrong() ? '오답노트' : '검색 결과', { mode: 'all' }),
+      }, icon('play', 18), `${isWrong() ? '오답 ' : ''}${cards.length}장 연속 학습`),
+      isWrong() ? h('div', { class: 'edit-row' },
+        h('span', { class: 'edit-hint' }, '왼쪽으로 밀면 빼기 · 길게 누르면 선택'),
+        h('button', {
+          class: 'link danger-link',
+          onclick: () => modal(
+            (L.q || L.topic) ? `표시된 ${cards.length}장을 오답노트에서 뺄까요?` : `오답노트 ${cards.length}장을 모두 비울까요?`,
+            h('p', {}, '평가 기록이 지워져 새 카드로 돌아가요. 바로 뒤에 나오는 “되돌리기”로 복구할 수 있어요.'),
+            [{ label: '취소' }, { label: '모두 빼기', danger: true, run: () => removeIds(cards.map((c) => c.id)) }]),
+        }, (L.q || L.topic) ? '표시된 문제 모두 빼기' : '전체 비우기')) : null].filter(Boolean));
     if (!cards.length) {
       startWrap.replaceChildren();
       itemsEl.replaceChildren(h('div', { class: 'empty small' }, isWrong() && !L.q && !L.topic
@@ -621,15 +762,25 @@ function listView() {
         : '조건에 맞는 카드가 없어요.'));
       return;
     }
+    itemsEl.classList.toggle('selecting', sel.on);
     itemsEl.replaceChildren(...cards.map((c) => {
       const open = () => startStudy(cards, isWrong() ? '오답노트' : '검색 결과', { mode: 'all', startId: c.id });
-      return h('div', {
-        class: 'item', role: 'button', tabindex: 0, onclick: open,
-        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } },
+      const picked = sel.ids.has(c.id);
+      const item = h('div', {
+        class: 'item' + (picked ? ' picked' : ''), role: sel.on ? 'checkbox' : 'button', tabindex: 0,
+        'aria-checked': sel.on ? String(picked) : null,
+        onclick: isWrong() ? null : open,
+        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } },
       },
-      h('div', { class: 'item-top' }, ratingBadge(prog(c.id)), h('span', { class: 'item-topic' }, c.topic)),
-      h('div', { class: 'item-q' }, c.question, c.questionTranslated ? trLabel() : null),
-      h('div', { class: 'item-a' }, answerPlain(c)));
+      sel.on ? h('span', { class: 'selbox' + (picked ? ' on' : '') }, picked ? icon('check', 14) : null) : null,
+      h('div', { class: 'item-body' },
+        h('div', { class: 'item-top' }, ratingBadge(prog(c.id)), h('span', { class: 'item-topic' }, c.topic)),
+        h('div', { class: 'item-q' }, c.question, c.questionTranslated ? trLabel() : null),
+        h('div', { class: 'item-a' }, answerPlain(c))));
+      if (!isWrong()) return item;
+      const wrap = h('div', { class: 'swipe' }, h('div', { class: 'swipe-bg', 'aria-hidden': 'true' }, icon('trash', 18), '빼기'), item);
+      attachItemGestures(wrap, item, c, open);
+      return wrap;
     }));
   }
 
@@ -645,7 +796,7 @@ function listView() {
       h('select', { 'aria-label': '주제 필터', onchange: (e) => { L.topic = e.target.value; draw(); } },
         h('option', { value: '' }, '모든 주제'),
         topics.map((t) => h('option', { value: t, selected: t === L.topic }, t)))),
-    startWrap, itemsEl);
+    startWrap, selBar, itemsEl);
   draw();
   return page;
 }

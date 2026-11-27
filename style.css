@@ -346,6 +346,37 @@ button { cursor: pointer; }
 .startwrap { margin: .4rem 0 .6rem; }
 .startwrap .btn.wide { margin-top: 0; min-height: 3rem; border-radius: var(--r); }
 
+/* 오답노트 편집: 왼쪽 스와이프로 빼기, 길게 눌러 선택 */
+.edit-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .65rem; padding: 0 .15rem; }
+.edit-hint { font-size: .76rem; color: var(--faint); }
+.danger-link { color: var(--red); font-size: .84rem; font-weight: 550; white-space: nowrap; }
+.items.editable, .items.editable * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.swipe { position: relative; overflow: hidden; }
+.swipe + .swipe { border-top: 1px solid var(--edge); }
+.swipe .item { position: relative; background: var(--panel); touch-action: pan-y; }
+.swipe-bg {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; gap: .4rem; padding-right: 1.3rem;
+  background: rgba(240, 113, 106, .16); color: var(--red); font-size: .86rem; font-weight: 600; opacity: 0; transition: background .15s;
+}
+.swipe.dragging .swipe-bg { opacity: 1; }
+.swipe.armed .swipe-bg { background: #8f2f2a; color: #fff; }
+.items.selecting .item { display: flex; gap: .75rem; align-items: flex-start; }
+.item-body { flex: 1; min-width: 0; }
+.selbox {
+  flex: none; width: 1.35rem; height: 1.35rem; margin-top: .1rem; border-radius: 50%; border: 1.5px solid var(--faint);
+  display: grid; place-items: center; color: var(--on-accent);
+}
+.selbox.on { background: var(--accent); border-color: var(--accent); }
+.item.picked { background: var(--panel2); }
+.selbar {
+  position: sticky; top: calc(.4rem + env(safe-area-inset-top)); z-index: 4; display: flex; align-items: center; gap: .5rem;
+  background: var(--panel2); border: 1px solid var(--edge); border-radius: var(--r); padding: .3rem .4rem .3rem .2rem; margin: .4rem 0 .6rem;
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .8);
+}
+.selbar[hidden] { display: none; }
+.sel-n { flex: 1; font-weight: 600; font-size: .92rem; }
+.selbar .btn:disabled { opacity: .4; }
+
 /* ---------- 설정 / 대화상자 ---------- */
 .deckrow { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 0; border-top: 1px solid var(--edge); margin-top: .8rem; }
 .deckrow + .deckrow { margin-top: 0; }
@@ -368,5 +399,9 @@ button { cursor: pointer; }
   background: var(--panel2); border: 1px solid var(--edge); color: var(--text); padding: .6rem 1.05rem; border-radius: 999px; font-size: .88rem; z-index: 20;
   transition: opacity .2s, transform .2s; max-width: 90vw; text-align: center; box-shadow: 0 10px 30px -10px rgba(0, 0, 0, .7);
 }
+.toast.has-act { display: flex; align-items: center; gap: .9rem; padding: .45rem .5rem .45rem 1.05rem; }
+.toast.show.has-act { pointer-events: auto; }
+.toast-act { border: 0; background: none; color: var(--accent); font-weight: 650; font-size: .88rem; padding: .35rem .6rem; border-radius: 999px; }
+.toast-act:active { background: var(--accent-dim); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
