@@ -17,6 +17,8 @@
   --accent: #3dd6c4;
   --accent-dim: rgba(61, 214, 196, .14);
   --on-accent: #04201d;
+  --btn: #253140;
+  --btn-hover: #2e3b4b;
   --amber: #e3b341;
   --red: #f0716a;
   --green: #3fb984;
@@ -122,8 +124,9 @@ button { cursor: pointer; }
 }
 .btn:hover { background: var(--panel2); }
 .btn:active { transform: scale(.98); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
-.btn.primary:hover { background: #5be0d0; }
+/* 주 버튼은 무채색 회청 — 청록은 진행·상태 표시에만 */
+.btn.primary { background: var(--btn); border-color: var(--btn); color: var(--text); font-weight: 600; }
+.btn.primary:hover { background: var(--btn-hover); border-color: var(--btn-hover); }
 .btn.danger { color: var(--red); border-color: rgba(240, 113, 106, .35); background: rgba(240, 113, 106, .08); }
 .btn.small { min-height: 2.2rem; padding: .25rem .75rem; font-size: .84rem; white-space: nowrap; }
 .btn.wide, .btn.block { width: 100%; margin-top: .6rem; }
@@ -232,9 +235,6 @@ button { cursor: pointer; }
   border-bottom: 1px solid var(--ink-line); font-family: var(--mono); font-size: .66rem; letter-spacing: .06em; color: var(--ink-sub);
 }
 .cardmeta > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cm-r { display: inline-flex; align-items: center; gap: .5rem; flex: none; }
-.cardmeta .badge { font-family: var(--sans); letter-spacing: 0; }
-.cardmeta .badge.r0 { color: var(--ink-sub); border-color: var(--ink-line); }
 .cardbody {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
   padding: .9rem 1rem 1.3rem 2.2rem;
@@ -315,7 +315,8 @@ button { cursor: pointer; }
 .navside:disabled { color: var(--faint); cursor: default; }
 .navrow .hint { align-self: center; }
 .btn.reveal { min-height: 3.1rem; border-radius: var(--r); font-size: .98rem; }
-.btn.reveal:not(.primary) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
+.btn.reveal:not(.primary) { background: var(--btn); border-color: var(--btn); color: var(--text); font-weight: 600; }
+.btn.reveal:active, .btn.primary:active { background: var(--btn-hover); }
 
 .finish { text-align: center; padding-top: calc(4rem + env(safe-area-inset-top)); }
 .finish h1 { font-size: 1.8rem; }

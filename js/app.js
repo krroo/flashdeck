@@ -380,7 +380,6 @@ function studyView() {
   cur.ctrl = rd.render(card, { body, done: cur.onDone });
   cur.draw();
 
-  const p = prog(id);
   const anim = s.anim;
   s.anim = null;
   const flash = h('div', {
@@ -390,9 +389,7 @@ function studyView() {
       if (rd.tapToReveal && !cur.done) cur.ctrl.reveal();
     },
   },
-  h('div', { class: 'cardmeta' },
-    h('span', {}, `${card.group} · ${card.topic}`),
-    h('span', { class: 'cm-r' }, ratingBadge(p), h('span', { class: 'qno' }, 'Q.' + String(S.deck.cards.indexOf(card) + 1).padStart(3, '0')))),
+  h('div', { class: 'cardmeta' }, h('span', {}, `${card.group} · ${card.topic}`)),
   body);
   attachSwipe(flash, s);
 
