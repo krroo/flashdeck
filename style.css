@@ -158,18 +158,18 @@ button { cursor: pointer; }
 .legend { font-size: .76rem; color: var(--muted); margin-top: .35rem; }
 
 /* 홈 히어로 */
-.hero { background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r-lg); padding: 1rem 1.05rem; }
-.hero-top { display: flex; align-items: center; gap: 1rem; }
-.ring { width: 4.6rem; height: 4.6rem; flex: none; transform: rotate(-90deg); }
-.ring circle { fill: none; stroke-width: 6; }
+.hero { background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r-lg); padding: 1.25rem 1.2rem 1.05rem; }
+.hero-top { display: flex; align-items: center; gap: 1.3rem; }
+.ring { width: 7rem; height: 7rem; flex: none; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 5.5; }
 .ring-track { stroke: var(--edge); }
 .ring-mem { stroke: var(--m-mem); } .ring-unsure { stroke: var(--m-unsure); } .ring-bad { stroke: var(--m-bad); }
-.ring-t { transform: rotate(90deg); transform-origin: 38px 38px; text-anchor: middle; dominant-baseline: central; font-size: 14px; font-weight: 600; fill: var(--text); }
+.ring-t { transform: rotate(90deg); transform-origin: 38px 38px; text-anchor: middle; dominant-baseline: central; font-size: 15px; font-weight: 650; letter-spacing: -.02em; fill: var(--text); }
 .hero-text { min-width: 0; }
-.hero-k { font-size: .78rem; color: var(--muted); }
-.hero-n { font-size: 2.2rem; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; }
-.hero-n span { font-size: .95rem; font-weight: 500; color: var(--muted); margin-left: .2rem; letter-spacing: 0; }
-.hero-s { font-size: .8rem; color: var(--muted); }
+.hero-k { font-size: .95rem; font-weight: 500; color: var(--muted); }
+.hero-n { font-size: 3.2rem; font-weight: 700; letter-spacing: -.04em; line-height: 1.05; margin: .1rem 0 .15rem; }
+.hero-n span { font-size: 1.15rem; font-weight: 500; color: var(--muted); margin-left: .2rem; letter-spacing: 0; }
+.hero-s { font-size: .95rem; color: var(--muted); }
 .hero-s em { font-style: normal; color: var(--accent); }
 .stats { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); margin: .95rem 0 0; padding: .8rem 0 0; border-top: 1px solid var(--edge); }
 .stats li { display: flex; flex-direction: column; gap: .1rem; padding-left: .6rem; border-left: 1px solid var(--edge); }
