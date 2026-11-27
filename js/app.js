@@ -132,6 +132,41 @@ function meter(st) {
 }
 
 
+// 원형 진행: 외움/애매/못 외움 비율을 한 바퀴에 이어 그림
+function ring(st) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const R = 30;
+  const C = 2 * Math.PI * R;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 76 76');
+  svg.setAttribute('class', 'ring');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `외움 ${st.mem}, 애매함 ${st.unsure}, 못 외움 ${st.bad}, 새 카드 ${st.fresh}`);
+  const arc = (cls, len, off) => {
+    const c = document.createElementNS(NS, 'circle');
+    c.setAttribute('cx', 38); c.setAttribute('cy', 38); c.setAttribute('r', R);
+    c.setAttribute('class', cls);
+    if (len != null) {
+      c.setAttribute('stroke-dasharray', `${len} ${C - len}`);
+      c.setAttribute('stroke-dashoffset', String(-off));
+    }
+    svg.append(c);
+  };
+  arc('ring-track');
+  let off = 0;
+  for (const [cls, n] of [['ring-mem', st.mem], ['ring-unsure', st.unsure], ['ring-bad', st.bad]]) {
+    if (!n || !st.total) continue;
+    const len = (n / st.total) * C;
+    arc(cls, len, off);
+    off += len;
+  }
+  const t = document.createElementNS(NS, 'text');
+  t.setAttribute('x', 38); t.setAttribute('y', 38); t.setAttribute('class', 'ring-t');
+  t.textContent = (st.total ? Math.round((st.mem / st.total) * 100) : 0) + '%';
+  svg.append(t);
+  return svg;
+}
+
 function ratingBadge(p) {
   const r = p?.rating || 0;
   const map = { 0: ['', '새 카드', 'r0'], 1: ['x', '못 외움', 'r1'], 2: ['question', '애매함', 'r2'], 3: ['check', '외움', 'r3'] };
@@ -238,9 +273,6 @@ function startTopic(topic) {
 function banners() {
   const out = [];
   if (!S.dbOk) out.push(h('div', { class: 'banner bad' }, '이 브라우저에서는 저장소를 쓸 수 없어서 진행 상황이 저장되지 않아요. 사생활 보호 모드이거나 저장소가 차단된 상태일 수 있어요.'));
-  else if (!S.lastBackup && S.progress.size >= 10) {
-    out.push(h('div', { class: 'banner' }, '아직 백업한 적이 없어요. ', h('button', { class: 'link', onclick: () => openNav('settings') }, '설정에서 백업하기')));
-  }
   return out;
 }
 
@@ -268,29 +300,32 @@ function homeView() {
 
   page.append(h('header', { class: 'pagehead' },
     h('div', { class: 'grow' },
-      h('div', { class: 'label' }, S.decks.length > 1 ? `덱 ${S.decks.findIndex((d) => d.id === S.deck.id) + 1} / ${S.decks.length}` : '덱'),
       S.decks.length > 1
-        ? h('select', {
-          class: 'deckselect', 'aria-label': '덱 선택',
-          onchange: (e) => { pickDeck(e.target.value); saveSettings(); render(); },
-        }, S.decks.map((d) => h('option', { value: d.id, selected: d.id === S.deck.id }, d.title)))
-        : h('h1', {}, S.deck.title)),
+        ? h('label', { class: 'deckpick' },
+          h('select', {
+            class: 'deckselect', 'aria-label': '덱 선택',
+            onchange: (e) => { pickDeck(e.target.value); saveSettings(); render(); },
+          }, S.decks.map((d) => h('option', { value: d.id, selected: d.id === S.deck.id }, d.title))),
+          h('span', { class: 'deckname' }, S.deck.title), icon('chevdown', 18))
+        : h('h1', { class: 'deckname' }, S.deck.title)),
     h('button', {
-      class: 'iconbtn', 'aria-label': '문제 검색',
+      class: 'iconbtn round', 'aria-label': '문제 검색',
       onclick: () => { S.list = { kind: 'all', q: '', topic: '' }; go('list'); setTimeout(() => document.querySelector('.searchbox')?.focus(), 50); },
-    }, icon('search', 22))));
+    }, icon('search', 20))));
 
-  const stat = (label, n, color) => h('div', { style: `--dot:var(${color})` }, h('dt', {}, label), h('dd', {}, String(n)));
-  page.append(h('section', { class: 'summary' },
-    h('div', { class: 'sum-top' },
-      h('div', {},
-        h('div', { class: 'label' }, '오늘 복습'),
-        h('div', { class: 'big' }, String(st.due), h('small', {}, `/ ${st.total}장`))),
-      h('button', { class: 'btn primary', onclick: () => startStudy(cards, '전체') }, icon('play', 18), '학습 시작')),
-    meter(st),
-    h('dl', { class: 'stats' },
-      stat('외움', st.mem, '--m-mem'), stat('애매함', st.unsure, '--m-unsure'),
-      stat('못 외움', st.bad, '--m-bad'), stat('새 카드', st.fresh, '--muted'))));
+  const pct = st.total ? Math.round((st.mem / st.total) * 100) : 0;
+  const stat = (label, n, cls) => h('li', { class: cls }, h('b', {}, String(n)), h('span', {}, label));
+  page.append(h('section', { class: 'hero' },
+    h('div', { class: 'hero-top' },
+      ring(st),
+      h('div', { class: 'hero-text' },
+        h('div', { class: 'hero-k' }, '오늘 복습'),
+        h('div', { class: 'hero-n' }, String(st.due), h('span', {}, '장')),
+        h('div', { class: 'hero-s' }, `전체 ${st.total}장 중 ${pct}% 외움`))),
+    h('ul', { class: 'stats' },
+      stat('외움', st.mem, 's-mem'), stat('애매함', st.unsure, 's-unsure'),
+      stat('못 외움', st.bad, 's-bad'), stat('새 카드', st.fresh, 's-fresh')),
+    h('button', { class: 'btn primary block', onclick: () => startStudy(cards, '전체') }, '학습 시작')));
 
   page.append(h('div', { class: 'controls' },
     seg('순서', [['seq', '순서대로'], ['random', '랜덤']], S.settings.order, (v) => { S.settings.order = v; saveSettings(); render(); }),
@@ -304,16 +339,15 @@ function homeView() {
       }, t))));
   }
 
-  page.append(h('h2', { class: 'secthead label' }, '카테고리'));
-  topicList().forEach((t, i) => {
-    page.append(h('button', { class: 'cat', onclick: () => startTopic(t.topic) },
-      h('span', { class: 'cat-idx' }, String(i + 1).padStart(2, '0')),
-      h('div', { class: 'cat-main' },
-        h('div', { class: 'cat-name' }, t.topic),
-        h('div', { class: 'cat-sub' }, `${t.st.total}장 · 복습 ${t.st.due} · 외움 ${t.st.mem}`),
-        meter(t.st)),
-      icon('next', 20)));
-  });
+  page.append(h('h2', { class: 'secthead' }, '카테고리'));
+  page.append(h('div', { class: 'group' }, topicList().map((t) => h('button', { class: 'cat', onclick: () => startTopic(t.topic) },
+    h('div', { class: 'cat-main' },
+      h('div', { class: 'cat-line' },
+        h('span', { class: 'cat-name' }, t.topic),
+        h('span', { class: 'cat-pct' }, `${t.st.total ? Math.round((t.st.mem / t.st.total) * 100) : 0}%`)),
+      h('div', { class: 'cat-sub' }, `${t.st.total}장 · 오늘 복습 ${t.st.due}장`),
+      meter(t.st)),
+    icon('next', 18)))));
   return page;
 }
 
@@ -745,7 +779,7 @@ function settingsView() {
   page.append(h('section', { class: 'card' },
     h('h2', {}, '복습 주기'),
     h('p', { class: 'sub' }, `못 외움: 매 세션 · 애매함: ${INTERVAL_DAYS[2]}일 뒤 · 외움: ${INTERVAL_DAYS[3]}일 뒤에 다시 등장해요. (js/sched.js에서 조정)`),
-    h('p', { class: 'sub' }, '키보드: Space 정답 공개 · 1/2/3 평가 · ← → 이전/건너뛰기 · Esc 나가기')));
+    h('p', { class: 'sub' }, '키보드: Space 정답 공개 · 1–4 또는 A–D 보기 선택 · 1/2/3 평가 · ← → 이전/건너뛰기 · Esc 나가기')));
   return page;
 }
 

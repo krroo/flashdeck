@@ -39,7 +39,7 @@ export function answerNodes(card) {
 
 register('open', {
   tapToReveal: true,
-  hint: '카드를 탭하면 정답이 열려요 (Space)',
+  hint: '카드를 탭하면 정답이 열려요',
   render(card, ctl) {
     const slot = h('div', { class: 'ans-slot' }, h('div', { class: 'placeholder' }, '정답은 아직 가려져 있어요'));
     ctl.body.append(questionBlock(card), slot);
@@ -58,7 +58,7 @@ register('open', {
 function choiceRenderer(type) {
   return {
     tapToReveal: false,
-    hint: type === 'multiple' ? '정답을 모두 고르고 “정답 확인”을 누르세요 (1–4 또는 A–D, Enter)' : '보기를 선택하세요 (1–4 또는 A–D)',
+    hint: type === 'multiple' ? '정답을 모두 고른 뒤 확인을 누르세요' : '보기를 선택하세요',
     render(card, ctl) {
       const opts = type === 'truefalse'
         ? [{ label: 'True', idx: 1 }, { label: 'False', idx: 0 }]
