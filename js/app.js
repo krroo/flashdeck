@@ -4,6 +4,10 @@ import { importFile, deckIdFor } from './importer.js';
 import { INTERVAL_DAYS, REQUEUE, nextDue, isDue, buildQueue, shuffle } from './sched.js';
 import { renderer, answerNodes, trLabel } from './types.js';
 
+// 앱 버전: sw.js 의 CACHE 이름과 같이 올릴 것 (설정 맨 아래에 표시 — 기기에 새 버전이 반영됐는지 확인용)
+const APP_VERSION = 'v14';
+let swUpdated = false;
+
 const S = {
   decks: [],
   deck: null,
@@ -618,6 +622,7 @@ function attachSwipe(el, s) {
 function leaveStudy() {
   const to = S.session?.from === 'list' ? 'list' : 'home';
   S.session = null;
+  if (swUpdated) { location.reload(); return; } // 학습 중에 받은 새 버전은 나올 때 적용
   go(to, { replace: true });
 }
 
@@ -1053,6 +1058,7 @@ function settingsView() {
     h('h2', {}, '복습 주기'),
     h('p', { class: 'sub' }, `못 외움: 매 세션 · 애매함: ${INTERVAL_DAYS[2]}일 뒤 · 외움: ${INTERVAL_DAYS[3]}일 뒤에 다시 등장해요. (js/sched.js에서 조정)`),
     h('p', { class: 'sub' }, '키보드: Space 정답 공개 · 1–4 또는 A–D 보기 선택 · 1/2/3 평가 · ← → 이전/건너뛰기 · Esc 나가기')));
+  page.append(h('p', { class: 'appver' }, `FlashDeck ${APP_VERSION}`));
   return page;
 }
 
@@ -1065,7 +1071,16 @@ async function init() {
   if (S.persisted === false && navigator.storage?.persist) S.persisted = await navigator.storage.persist().catch(() => false);
   history.replaceState({ view: 'home' }, '');
   render();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // 새 버전 서비스워커가 자리를 잡으면 바로 새로고침해서 반영 (첫 설치 때는 제외, 학습 중이면 나올 때)
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || swUpdated) return;
+      swUpdated = true;
+      if (S.view !== 'study') location.reload();
+    });
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 }
 
 init();

@@ -409,3 +409,4 @@ button { cursor: pointer; }
 .toast-act:active { background: var(--accent-dim); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+.appver { text-align: center; font-family: var(--mono); font-size: .7rem; letter-spacing: .1em; color: var(--faint); margin: 1.2rem 0 0; }
