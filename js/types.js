@@ -71,11 +71,8 @@ function choiceRenderer(type) {
       const result = h('div', { class: 'result', 'aria-live': 'polite' });
       let confirm = null;
 
-      function grade() {
-        if (locked) return;
-        if (!picked.size) return;
-        locked = true;
-        const ok = picked.size === correctSet.size && [...picked].every((x) => correctSet.has(x));
+      // 정답 칸 표시 (채점·공개 공용)
+      function markAll() {
         opts.forEach((o, i) => {
           const b = btns[i];
           b.setAttribute('aria-disabled', 'true');
@@ -85,11 +82,28 @@ function choiceRenderer(type) {
           else if (isP) { b.classList.add('is-wrong'); b.querySelector('.mark').replaceChildren(icon('x', 18), '오답'); }
         });
         if (confirm) confirm.remove();
+      }
+
+      function grade() {
+        if (locked) return;
+        if (!picked.size) return;
+        locked = true;
+        const ok = picked.size === correctSet.size && [...picked].every((x) => correctSet.has(x));
+        markAll();
         result.replaceChildren(
           ...[h('div', { class: 'verdict ' + (ok ? 'ok' : 'bad') }, icon(ok ? 'check' : 'x', 20), ok ? ' 정답입니다' : ' 오답입니다'),
             card.explanation ? h('div', { class: 'expl' }, card.explanation) : null].filter(Boolean),
         );
         ctl.done({ correct: ok, rating: ok ? undefined : 1 });
+      }
+
+      // 풀지 않고 정답만 확인 (문제은행 암기용). 채점하지 않고 기억 정도를 직접 고르게 함
+      function reveal() {
+        if (locked) return;
+        locked = true;
+        markAll();
+        if (card.explanation) result.replaceChildren(h('div', { class: 'expl' }, card.explanation));
+        ctl.done({});
       }
 
       function choose(i) {
@@ -125,6 +139,7 @@ function choiceRenderer(type) {
       ctl.body.append(...[questionBlock(card), list, confirm, result].filter(Boolean));
 
       return {
+        reveal,
         key(e) {
           if (locked) return false;
           let n = parseInt(e.key, 10);

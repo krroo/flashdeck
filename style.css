@@ -220,8 +220,10 @@ button { cursor: pointer; }
 .sprogress span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .25s ease-out; }
 .flashcard {
   flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border-radius: var(--r-lg);
-  box-shadow: var(--shadow); cursor: pointer; user-select: text; touch-action: pan-y; overflow: hidden;
+  box-shadow: var(--shadow); cursor: pointer; touch-action: pan-y; overflow: hidden; will-change: transform;
 }
+/* 크롬 '탭하여 검색'·길게 눌러 선택 방지: 학습 화면은 글자 선택 안 함 */
+.study, .study * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 @keyframes enter-next { from { transform: translateX(1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes enter-prev { from { transform: translateX(-1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
 .flashcard.enter-next { animation: enter-next .2s cubic-bezier(.2, .8, .2, 1); }
@@ -261,6 +263,16 @@ button { cursor: pointer; }
 .autonote { display: flex; align-items: center; justify-content: center; gap: .35rem; font-size: .86rem; font-weight: 600; }
 .autonote.ok { color: var(--ok); } .autonote.bad { color: var(--bad); }
 .ratebar .btn.wide { margin-top: 0; min-height: 3.25rem; border-radius: var(--r); }
+.navrow { display: grid; grid-template-columns: 3.25rem 1fr 3.25rem; gap: .5rem; align-items: stretch; }
+.navside {
+  min-height: 3.25rem; border: 0; border-radius: var(--r); background: var(--fill); color: var(--text);
+  display: grid; place-items: center; transition: transform .08s;
+}
+.navside:active { transform: scale(.95); }
+.navside:disabled { opacity: .35; cursor: default; }
+.navrow .hint { align-self: center; }
+.btn.reveal { min-height: 3.25rem; border-radius: var(--r); font-size: 1rem; }
+.btn.reveal:not(.primary) { background: var(--accent-soft); color: var(--accent); }
 
 .opts { display: flex; flex-direction: column; gap: .5rem; margin-top: 1.1rem; }
 .opt {

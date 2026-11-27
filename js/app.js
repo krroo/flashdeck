@@ -398,8 +398,6 @@ function studyView() {
       h('button', { class: 'iconbtn', 'aria-label': '나가기', onclick: leaveStudy }, icon('x', 22)),
       h('div', { class: 'count', 'aria-live': 'polite' }, h('b', {}, String(s.pos + 1)), h('span', {}, ` / ${s.queue.length}`)),
       h('div', { class: 'tools' },
-        h('button', { class: 'iconbtn', 'aria-label': '이전 카드', onclick: prevCard }, icon('prev', 22)),
-        h('button', { class: 'iconbtn', 'aria-label': '건너뛰기', onclick: skipCard }, icon('next', 22)),
         h('button', { class: 'iconbtn txt', 'aria-label': '글자 작게', onclick: () => changeFs(-0.1) }, 'A−'),
         h('button', { class: 'iconbtn txt', 'aria-label': '글자 크게', onclick: () => changeFs(0.1) }, 'A+'))),
     h('div', { class: 'sprogress' }, h('span', { style: `width:${Math.round((s.pos / s.queue.length) * 100)}%` })),
@@ -408,13 +406,27 @@ function studyView() {
 
 const RATES = [[1, '못 외움', 'x'], [2, '애매함', 'question'], [3, '외움', 'check']];
 
+// 하단 이동 줄: [‹ 이전] [가운데 주 버튼] [다음 ›] — 엄지로 닿는 위치
+function navRow(main) {
+  const s = S.session;
+  return h('div', { class: 'navrow' },
+    h('button', { class: 'navside', 'aria-label': '이전 문제', disabled: s.pos === 0, onclick: prevCard }, icon('prev', 22)),
+    main,
+    h('button', { class: 'navside', 'aria-label': '다음 문제 (평가 없이 넘기기)', onclick: skipCard }, icon('next', 22)));
+}
+
 function drawRate(el, cur) {
   el.replaceChildren();
-  if (!cur.done) { el.append(h('div', { class: 'hint' }, cur.rd.hint || '')); return; }
+  if (!cur.done) {
+    el.append(navRow(cur.ctrl?.reveal
+      ? h('button', { class: 'btn reveal', onclick: () => cur.ctrl.reveal() }, '정답 보기')
+      : h('div', { class: 'hint' }, cur.rd.hint || '')));
+    return;
+  }
   if (cur.auto) {
     el.append(
       h('div', { class: 'autonote bad' }, icon('x', 16), '오답 · “못 외움”으로 기록했어요'),
-      h('button', { class: 'btn primary wide', onclick: () => advance(cur.auto) }, '다음', icon('next', 18)));
+      navRow(h('button', { class: 'btn primary reveal', onclick: () => advance(cur.auto) }, '다음 문제')));
     return;
   }
   if (cur.correct === true) el.append(h('div', { class: 'autonote ok' }, icon('check', 16), '정답! 기억 정도를 골라 주세요'));
@@ -472,23 +484,50 @@ function skipCard() {
 }
 
 // 터치로 가로 스와이프: 왼쪽으로 밀면 다음(평가 없이 건너뜀), 오른쪽으로 밀면 이전.
-// 세로 스크롤(긴 답)은 touch-action: pan-y 로 그대로 두고, 버튼/보기 위에서 시작한 제스처는 무시.
+// 카드가 손가락을 따라오고, 보기 위에서 시작해도 동작. 세로 스크롤은 touch-action: pan-y 로 유지.
+// 밀다가 손을 뗀 경우엔 그 탭이 보기 선택으로 처리되지 않게 click 을 가로챔.
 function attachSwipe(el, s) {
   let start = null;
+  let dragging = false;
+  const reset = (animate) => {
+    el.style.transition = animate ? 'transform .2s cubic-bezier(.2,.8,.2,1)' : '';
+    el.style.transform = '';
+  };
   el.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || e.target.closest('button,a,input,select,.opt')) { start = null; return; }
-    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    if (e.pointerType === 'mouse' || e.target.closest('input,select,.confirm')) { start = null; return; }
+    start = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId };
+    dragging = false;
   });
-  el.addEventListener('pointercancel', () => { start = null; });
-  el.addEventListener('pointerup', (e) => {
+  el.addEventListener('pointermove', (e) => {
     if (!start || e.pointerId !== start.id) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    start = null;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    s.swipedAt = Date.now();
-    if (dx < 0) skipCard(); else prevCard();
+    if (!dragging) {
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+      dragging = true;
+    }
+    const edge = (dx > 0 && s.pos === 0) ? 0.25 : 1; // 첫 카드에서 오른쪽은 저항감만
+    el.style.transition = 'none';
+    el.style.transform = `translateX(${dx * edge}px) rotate(${(dx * edge) / 60}deg)`;
   });
+  el.addEventListener('pointercancel', () => { start = null; if (dragging) reset(true); dragging = false; });
+  el.addEventListener('pointerup', (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    const dx = e.clientX - start.x;
+    const fast = Math.abs(dx) / Math.max(1, Date.now() - start.t) > 0.5;
+    const wasDrag = dragging;
+    start = null;
+    dragging = false;
+    if (!wasDrag) return;
+    s.swipedAt = Date.now();
+    const go2 = Math.abs(dx) > 70 || (fast && Math.abs(dx) > 30);
+    if (go2 && dx < 0) skipCard();
+    else if (go2 && dx > 0 && s.pos > 0) prevCard();
+    else reset(true);
+  });
+  el.addEventListener('click', (e) => {
+    if (Date.now() - (s.swipedAt || 0) < 400) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
 }
 
 function leaveStudy() {
@@ -527,7 +566,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === ' ' || e.key === 'Enter') {
     if (e.target.matches?.('button') && e.key === 'Enter') return;
     e.preventDefault();
-    if (!cur.done) { if (cur.rd.tapToReveal) cur.ctrl.reveal(); } else if (cur.auto) advance(cur.auto);
+    if (!cur.done) cur.ctrl.reveal?.(); else if (cur.auto) advance(cur.auto);
   } else if (['1', '2', '3'].includes(e.key)) {
     if (cur.done && !cur.auto) rate(+e.key);
   } else if (e.key === 'ArrowRight') skipCard();
