@@ -58,7 +58,7 @@ register('open', {
 function choiceRenderer(type) {
   return {
     tapToReveal: false,
-    hint: type === 'multiple' ? '정답을 모두 고르고 “정답 확인”을 누르세요 (숫자키, Enter)' : '보기를 선택하세요 (숫자키)',
+    hint: type === 'multiple' ? '정답을 모두 고르고 “정답 확인”을 누르세요 (1–4 또는 A–D, Enter)' : '보기를 선택하세요 (1–4 또는 A–D)',
     render(card, ctl) {
       const opts = type === 'truefalse'
         ? [{ label: 'True', idx: 1 }, { label: 'False', idx: 0 }]
@@ -86,8 +86,8 @@ function choiceRenderer(type) {
         });
         if (confirm) confirm.remove();
         result.replaceChildren(
-          h('div', { class: 'verdict ' + (ok ? 'ok' : 'bad') }, icon(ok ? 'check' : 'x', 20), ok ? ' 정답입니다' : ' 오답입니다'),
-          card.explanation ? h('div', { class: 'expl' }, card.explanation) : null,
+          ...[h('div', { class: 'verdict ' + (ok ? 'ok' : 'bad') }, icon(ok ? 'check' : 'x', 20), ok ? ' 정답입니다' : ' 오답입니다'),
+            card.explanation ? h('div', { class: 'expl' }, card.explanation) : null].filter(Boolean),
         );
         ctl.done({ correct: ok, rating: ok ? undefined : 1 });
       }
@@ -115,19 +115,20 @@ function choiceRenderer(type) {
           role: type === 'multiple' ? 'checkbox' : 'radio',
           'aria-checked': 'false',
           onclick: (e) => { e.stopPropagation(); choose(i); },
-        }, h('span', { class: 'optnum' }, String(i + 1)), h('span', { class: 'optlabel' }, o.label), h('span', { class: 'mark' }));
+        }, h('span', { class: 'optnum' }, 'ABCDEFGH'[i] || String(i + 1)), h('span', { class: 'optlabel' }, o.label), h('span', { class: 'mark' }));
         btns.push(b);
         list.append(b);
       });
       if (type === 'multiple') {
         confirm = h('button', { class: 'btn primary confirm', onclick: (e) => { e.stopPropagation(); grade(); } }, '정답 확인');
       }
-      ctl.body.append(questionBlock(card), list, confirm, result);
+      ctl.body.append(...[questionBlock(card), list, confirm, result].filter(Boolean));
 
       return {
         key(e) {
           if (locked) return false;
-          const n = parseInt(e.key, 10);
+          let n = parseInt(e.key, 10);
+          if (!(n >= 1)) n = 'abcdefgh'.indexOf(String(e.key).toLowerCase()) + 1;
           if (n >= 1 && n <= opts.length) { choose(n - 1); return true; }
           if (type === 'multiple' && e.key === 'Enter') { grade(); return true; }
           return false;

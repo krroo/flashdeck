@@ -131,7 +131,6 @@ function meter(st) {
   }, part('mem', st.mem), part('unsure', st.unsure), part('bad', st.bad), part('fresh', st.fresh));
 }
 
-const legend = (st) => `외움 ${st.mem} · 애매 ${st.unsure} · 못 외움 ${st.bad} · 새 카드 ${st.fresh}`;
 
 function ratingBadge(p) {
   const r = p?.rating || 0;
@@ -268,22 +267,30 @@ function homeView() {
   const groups = uniq(S.deck.cards.map((c) => c.group));
 
   page.append(h('header', { class: 'pagehead' },
-    S.decks.length > 1
-      ? h('select', {
-        class: 'deckselect', 'aria-label': '덱 선택',
-        onchange: (e) => { pickDeck(e.target.value); saveSettings(); render(); },
-      }, S.decks.map((d) => h('option', { value: d.id, selected: d.id === S.deck.id }, d.title)))
-      : h('h1', {}, S.deck.title),
+    h('div', { class: 'grow' },
+      h('div', { class: 'label' }, S.decks.length > 1 ? `덱 ${S.decks.findIndex((d) => d.id === S.deck.id) + 1} / ${S.decks.length}` : '덱'),
+      S.decks.length > 1
+        ? h('select', {
+          class: 'deckselect', 'aria-label': '덱 선택',
+          onchange: (e) => { pickDeck(e.target.value); saveSettings(); render(); },
+        }, S.decks.map((d) => h('option', { value: d.id, selected: d.id === S.deck.id }, d.title)))
+        : h('h1', {}, S.deck.title)),
     h('button', {
       class: 'iconbtn', 'aria-label': '문제 검색',
       onclick: () => { S.list = { kind: 'all', q: '', topic: '' }; go('list'); setTimeout(() => document.querySelector('.searchbox')?.focus(), 50); },
     }, icon('search', 22))));
 
-  page.append(h('section', { class: 'card summary' },
+  const stat = (label, n, color) => h('div', { style: `--dot:var(${color})` }, h('dt', {}, label), h('dd', {}, String(n)));
+  page.append(h('section', { class: 'summary' },
     h('div', { class: 'sum-top' },
-      h('div', {}, h('div', { class: 'big' }, `${st.total}장`), h('div', { class: 'sub' }, `오늘 복습 ${st.due}장`)),
+      h('div', {},
+        h('div', { class: 'label' }, '오늘 복습'),
+        h('div', { class: 'big' }, String(st.due), h('small', {}, `/ ${st.total}장`))),
       h('button', { class: 'btn primary', onclick: () => startStudy(cards, '전체') }, icon('play', 18), '학습 시작')),
-    meter(st), h('div', { class: 'legend' }, legend(st))));
+    meter(st),
+    h('dl', { class: 'stats' },
+      stat('외움', st.mem, '--m-mem'), stat('애매함', st.unsure, '--m-unsure'),
+      stat('못 외움', st.bad, '--m-bad'), stat('새 카드', st.fresh, '--muted'))));
 
   page.append(h('div', { class: 'controls' },
     seg('순서', [['seq', '순서대로'], ['random', '랜덤']], S.settings.order, (v) => { S.settings.order = v; saveSettings(); render(); }),
@@ -297,16 +304,16 @@ function homeView() {
       }, t))));
   }
 
-  page.append(h('h2', { class: 'secthead' }, '카테고리를 눌러 학습'));
-  for (const t of topicList()) {
+  page.append(h('h2', { class: 'secthead label' }, '카테고리'));
+  topicList().forEach((t, i) => {
     page.append(h('button', { class: 'cat', onclick: () => startTopic(t.topic) },
+      h('span', { class: 'cat-idx' }, String(i + 1).padStart(2, '0')),
       h('div', { class: 'cat-main' },
         h('div', { class: 'cat-name' }, t.topic),
-        h('div', { class: 'cat-sub' }, `${t.st.total}장 · 오늘 복습 ${t.st.due}장`),
-        meter(t.st),
-        h('div', { class: 'legend' }, legend(t.st))),
+        h('div', { class: 'cat-sub' }, `${t.st.total}장 · 복습 ${t.st.due} · 외움 ${t.st.mem}`),
+        meter(t.st)),
       icon('next', 20)));
-  }
+  });
   return page;
 }
 
@@ -355,7 +362,7 @@ function studyView() {
   return h('div', { class: 'study' },
     h('div', { class: 'studybar' },
       h('button', { class: 'iconbtn', 'aria-label': '나가기', onclick: leaveStudy }, icon('x', 22)),
-      h('div', { class: 'count', 'aria-live': 'polite' }, `${s.pos + 1} / ${s.queue.length}`),
+      h('div', { class: 'count', 'aria-live': 'polite' }, h('b', {}, String(s.pos + 1)), h('span', {}, ` / ${s.queue.length}`)),
       h('div', { class: 'tools' },
         h('button', { class: 'iconbtn', 'aria-label': '이전 카드', onclick: prevCard }, icon('prev', 22)),
         h('button', { class: 'iconbtn', 'aria-label': '건너뛰기', onclick: skipCard }, icon('next', 22)),
