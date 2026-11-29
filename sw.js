@@ -1,8 +1,8 @@
 // 앱 셸 오프라인 캐시 (덱 데이터는 IndexedDB에 있고 여기엔 없음)
-const CACHE = 'flashdeck-v14';
+const CACHE = 'flashdeck-v15';
 const ASSETS = [
   './', './index.html', './style.css', './manifest.webmanifest',
-  './js/app.js', './js/dom.js', './js/db.js', './js/sched.js', './js/importer.js', './js/types.js',
+  './js/app.js', './js/dom.js', './js/db.js', './js/sched.js', './js/importer.js', './js/types.js', './js/sync.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
 

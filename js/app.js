@@ -5,7 +5,7 @@ import { INTERVAL_DAYS, REQUEUE, nextDue, isDue, buildQueue, shuffle } from './s
 import { renderer, answerNodes, trLabel } from './types.js';
 
 // 앱 버전: sw.js 의 CACHE 이름과 같이 올릴 것 (설정 맨 아래에 표시 — 기기에 새 버전이 반영됐는지 확인용)
-const APP_VERSION = 'v14';
+const APP_VERSION = 'v15';
 let swUpdated = false;
 
 const S = {
@@ -34,6 +34,7 @@ async function loadAll() {
     const st = await db.getMeta('settings', null);
     if (st) Object.assign(S.settings, st);
     S.lastBackup = await db.getMeta('lastBackup', null);
+    S.cloud = await db.getMeta('cloud', null);
     S.sessions = (await db.getMeta('sessions', null)) || {};
     S.decks = await db.getAll('decks');
     for (const p of await db.getAll('progress')) S.progress.set(p.key, p);
@@ -671,18 +672,23 @@ function answerPlain(card) {
 }
 
 // 오답노트에서 빼기: 그 카드의 평가 기록을 지워 '새 카드'로 되돌림. 되돌리기용으로 지운 기록을 반환
+// 기록을 지우지 않고 rating 0(새 카드) + 현재 시각으로 남김 → 클라우드 동기화 때 옛 평가가 되살아나지 않음
+const resetRecord = (p, now) => ({ ...p, rating: 0, due: 0, last: now });
+
 async function clearRecords(ids) {
   const removed = [];
+  const tombs = [];
+  const now = Date.now();
   for (const id of ids) {
     const key = S.deck.id + '|' + id;
     const p = S.progress.get(key);
-    if (!p) continue;
+    if (!p || !p.rating) continue;
     removed.push(p);
-    S.progress.delete(key);
+    const t = resetRecord(p, now);
+    tombs.push(t);
+    S.progress.set(key, t);
   }
-  if (S.dbOk && removed.length) {
-    await Promise.all(removed.map((p) => db.del('progress', p.key))).catch((e) => toast('저장 실패: ' + e.message));
-  }
+  if (S.dbOk && tombs.length) await db.putMany('progress', tombs).catch((e) => toast('저장 실패: ' + e.message));
   return removed;
 }
 
@@ -989,6 +995,103 @@ async function requestPersist() {
   }
 }
 
+/* ---------- 클라우드 백업 (수동) ---------- */
+// 버튼을 누를 때만 js/sync.js 와 Firebase SDK 를 불러옴. 평소에는 인터넷을 쓰지 않음.
+
+function cloudErr(e) {
+  const c = e?.code || '';
+  if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return '로그인을 취소했어요';
+  if (c === 'auth/network-request-failed' || /fetch|network|Failed to fetch|dynamically imported/i.test(e?.message || '')) return '인터넷 연결을 확인해 주세요';
+  if (c === 'permission-denied') return '이 계정은 클라우드 백업을 쓸 수 없어요 (허용된 계정만 가능)';
+  return '클라우드 오류: ' + (e?.message || c || e);
+}
+
+async function setCloud(v) {
+  S.cloud = v;
+  if (S.dbOk) await db.setMeta('cloud', v).catch(() => {});
+}
+
+async function cloudLogin() {
+  if (!navigator.onLine) { toast('인터넷 연결이 필요해요'); return; }
+  try {
+    const sync = await import('./sync.js');
+    if (S.dbOk) await db.setMeta('cloudPending', true).catch(() => {});
+    const u = await sync.signIn();
+    if (!u) return; // 리디렉트로 이동 — 돌아오면 finishRedirectLogin 이 처리
+    if (S.dbOk) await db.setMeta('cloudPending', false).catch(() => {});
+    await setCloud({ ...(S.cloud || {}), uid: u.uid, email: u.email });
+    render();
+    toast('로그인했어요. 「지금 동기화」를 눌러 기록을 합쳐 보세요');
+  } catch (e) {
+    if (S.dbOk) db.setMeta('cloudPending', false).catch(() => {});
+    toast(cloudErr(e));
+  }
+}
+
+async function finishRedirectLogin() {
+  if (!S.dbOk || !(await db.getMeta('cloudPending', false).catch(() => false))) return;
+  await db.setMeta('cloudPending', false).catch(() => {});
+  try {
+    const sync = await import('./sync.js');
+    const u = await sync.redirectResult();
+    if (u) { await setCloud({ ...(S.cloud || {}), uid: u.uid, email: u.email }); render(); toast('로그인했어요'); }
+  } catch (e) { toast(cloudErr(e)); }
+}
+
+async function cloudSync() {
+  if (S.syncing) return;
+  if (!navigator.onLine) { toast('인터넷 연결이 필요해요'); return; }
+  S.syncing = true;
+  render();
+  try {
+    const sync = await import('./sync.js');
+    const u = await sync.currentUser();
+    if (!u) { await setCloud(null); toast('로그인이 풀렸어요. 다시 로그인해 주세요'); return; }
+    const r = await sync.syncAll(
+      S.decks.map((d) => ({ id: d.id, title: d.title })),
+      (deckId) => [...S.progress.values()].filter((p) => p.deckId === deckId),
+    );
+    for (const p of r.changedLocal) S.progress.set(p.key, p);
+    if (S.dbOk && r.changedLocal.length) await db.putMany('progress', r.changedLocal);
+    await setCloud({ ...S.cloud, uid: u.uid, email: u.email, lastSync: Date.now() });
+    modal('동기화했어요', h('div', {},
+      h('p', {}, `클라우드에서 받은 기록 ${r.pulled}건 · 올린 기록 ${r.pushed}건`),
+      r.cloudOnly.length
+        ? h('p', { class: 'sub' }, `이 기기에 없는 덱: ${r.cloudOnly.join(', ')}. 덱 파일을 가져온 뒤 다시 동기화하면 기록이 합쳐져요.`)
+        : null));
+  } catch (e) {
+    toast(cloudErr(e));
+  } finally {
+    S.syncing = false;
+    render();
+  }
+}
+
+async function cloudLogout() {
+  try { const sync = await import('./sync.js'); await sync.signOutCloud(); } catch { /* 오프라인이어도 기기에서는 로그아웃 처리 */ }
+  await setCloud(null);
+  render();
+  toast('로그아웃했어요. 이 기기의 기록은 그대로 있어요');
+}
+
+function cloudCard() {
+  const c = S.cloud;
+  if (!c?.uid) {
+    return h('section', { class: 'card' },
+      h('h2', {}, '클라우드 백업'),
+      h('p', { class: 'sub' }, '허용된 구글 계정으로 로그인하면 컴퓨터·폰 등 다른 기기와 공부 기록을 합칠 수 있어요. 「지금 동기화」를 누를 때만 인터넷을 쓰고, 문제 내용은 올리지 않아요. 클라우드 백업 없이도 이 기기에서는 그대로 쓸 수 있어요.'),
+      h('button', { class: 'btn primary', onclick: cloudLogin }, '구글로 로그인'));
+  }
+  return h('section', { class: 'card' },
+    h('h2', {}, '클라우드 백업'),
+    h('p', { class: 'sub' }, `${c.email || '구글 계정'}로 로그인됨`),
+    h('p', { class: 'sub' }, c.lastSync ? `마지막 동기화: ${fmt(c.lastSync)}` : '아직 동기화한 적이 없어요.'),
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn primary', disabled: !!S.syncing, onclick: cloudSync }, icon('upload', 18), S.syncing ? '동기화 중…' : '지금 동기화'),
+      h('button', { class: 'link subtle-link', onclick: cloudLogout }, '로그아웃')),
+    h('p', { class: 'sub' }, '같은 문제는 더 최근에 평가한 기록으로 합쳐져요. 다른 기기에서도 같은 계정으로 로그인해 동기화하세요.'));
+}
+
 /* ---------- 설정 ---------- */
 
 const fmt = (ts) => new Date(ts).toLocaleString('ko-KR');
@@ -1019,8 +1122,10 @@ function settingsView() {
         h('button', {
           class: 'btn small', onclick: () => modal(`“${d.title}” 진행 기록을 지울까요?`, h('p', {}, '카드는 남고 평가 기록만 초기화돼요.'), [{ label: '취소' }, {
             label: '진행 초기화', danger: true, run: async () => {
-              await db.deleteProgressOfDeck(d.id).catch(() => {});
-              for (const k of [...S.progress.keys()]) if (k.startsWith(d.id + '|')) S.progress.delete(k);
+              const now = Date.now();
+              const tombs = [...S.progress.values()].filter((p) => p.deckId === d.id && p.rating).map((p) => resetRecord(p, now));
+              tombs.forEach((t) => S.progress.set(t.key, t));
+              if (S.dbOk && tombs.length) await db.putMany('progress', tombs).catch(() => {});
               dropDeckSessions(d.id);
               render(); toast('진행 기록을 초기화했어요');
             },
@@ -1039,6 +1144,8 @@ function settingsView() {
             },
           }]),
         }, icon('trash', 16)))))));
+
+  page.append(cloudCard());
 
   page.append(h('section', { class: 'card' },
     h('h2', {}, '백업 / 복원'),
@@ -1067,6 +1174,7 @@ function settingsView() {
 async function init() {
   await loadAll();
   applyFs();
+  finishRedirectLogin();
   if (navigator.storage?.persisted) S.persisted = await navigator.storage.persisted().catch(() => null);
   if (S.persisted === false && navigator.storage?.persist) S.persisted = await navigator.storage.persist().catch(() => false);
   history.replaceState({ view: 'home' }, '');

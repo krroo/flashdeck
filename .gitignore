@@ -6,3 +6,5 @@ deck_*.json
 *.csv
 .DS_Store
 .claude/
+firestore.rules
+firebase-debug.log
