@@ -62,7 +62,7 @@ function choiceRenderer(type) {
     render(card, ctl) {
       const opts = type === 'truefalse'
         ? [{ label: 'True', idx: 1 }, { label: 'False', idx: 0 }]
-        : shuffle(card.options.map((label, idx) => ({ label, idx })));
+        : (ctl.shuffle === false ? (x) => x : shuffle)(card.options.map((label, idx) => ({ label, idx })));
       const correctSet = new Set(type === 'truefalse' ? [card.correct ? 1 : 0] : card.correct);
       const picked = new Set();
       let locked = false;

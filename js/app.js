@@ -5,7 +5,7 @@ import { INTERVAL_DAYS, REQUEUE, nextDue, isDue, buildQueue, shuffle } from './s
 import { renderer, answerNodes, trLabel } from './types.js';
 
 // 앱 버전: sw.js 의 CACHE 이름과 같이 올릴 것 (설정 맨 아래에 표시 — 기기에 새 버전이 반영됐는지 확인용)
-const APP_VERSION = 'v17';
+const APP_VERSION = 'v18';
 let swUpdated = false;
 
 const S = {
@@ -50,6 +50,20 @@ function pickDeck(id) {
   S.cardMap = new Map((S.deck?.cards || []).map((c) => [c.id, c]));
   S.settings.deckId = S.deck?.id || null;
   if (S.deck && S.settings.group && !S.deck.cards.some((c) => c.group === S.settings.group)) S.settings.group = '';
+}
+
+// 덱별 학습 방식 (순서·범위·보기 섞기). 없으면 예전 공통 설정값을 기본으로 씀
+const PREF_DEFAULT = { order: 'seq', scope: 'due', shuffle: true };
+function deckPref(k) {
+  const v = S.deck && S.settings.perDeck?.[S.deck.id]?.[k];
+  if (v !== undefined) return v;
+  return k === 'shuffle' ? PREF_DEFAULT.shuffle : (S.settings[k] ?? PREF_DEFAULT[k]);
+}
+function setDeckPref(k, v) {
+  if (!S.deck) return;
+  S.settings.perDeck = S.settings.perDeck || {};
+  S.settings.perDeck[S.deck.id] = { ...(S.settings.perDeck[S.deck.id] || {}), [k]: v };
+  saveSettings();
 }
 
 function saveSettings() {
@@ -315,8 +329,8 @@ function startStudy(cards, label, opts = {}) {
     }
   }
   if (opts.key) dropSession(opts.key);
-  const mode = opts.mode || S.settings.scope;
-  const order = opts.order || S.settings.order;
+  const mode = opts.mode || deckPref('scope');
+  const order = opts.order || deckPref('order');
   let ids = buildQueue(cards, prog, { mode, order });
   if (!ids.length) {
     if (mode === 'due') {
@@ -414,8 +428,11 @@ function homeView() {
   }
 
   page.append(h('div', { class: 'controls' },
-    seg('순서', [['seq', '순서대로'], ['random', '랜덤']], S.settings.order, (v) => { S.settings.order = v; saveSettings(); render(); }),
-    seg('범위', [['due', '오늘 복습'], ['all', '전체']], S.settings.scope, (v) => { S.settings.scope = v; saveSettings(); render(); })));
+    seg('순서', [['seq', '순서대로'], ['random', '랜덤']], deckPref('order'), (v) => { setDeckPref('order', v); render(); }),
+    seg('범위', [['due', '오늘 복습'], ['all', '전체']], deckPref('scope'), (v) => { setDeckPref('scope', v); render(); }),
+    S.deck.cards.some((c) => c.type === 'single' || c.type === 'multiple')
+      ? seg('보기', [[true, '보기 섞기'], [false, '원래 순서']], deckPref('shuffle'), (v) => { setDeckPref('shuffle', v); render(); })
+      : null));
 
   if (groups.length > 1) {
     page.append(h('div', { class: 'chips', role: 'group', 'aria-label': '그룹 필터' },
@@ -467,7 +484,7 @@ function studyView() {
     }
     cur.draw();
   };
-  cur.ctrl = rd.render(card, { body, done: cur.onDone });
+  cur.ctrl = rd.render(card, { body, done: cur.onDone, shuffle: deckPref('shuffle') });
   cur.draw();
 
   const anim = s.anim;
