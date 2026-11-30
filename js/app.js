@@ -5,7 +5,7 @@ import { INTERVAL_DAYS, REQUEUE, nextDue, isDue, buildQueue, shuffle } from './s
 import { renderer, answerNodes, trLabel } from './types.js';
 
 // 앱 버전: sw.js 의 CACHE 이름과 같이 올릴 것 (설정 맨 아래에 표시 — 기기에 새 버전이 반영됐는지 확인용)
-const APP_VERSION = 'v15';
+const APP_VERSION = 'v17';
 let swUpdated = false;
 
 const S = {
@@ -1079,7 +1079,6 @@ function cloudCard() {
   if (!c?.uid) {
     return h('section', { class: 'card' },
       h('h2', {}, '클라우드 백업'),
-      h('p', { class: 'sub' }, '허용된 구글 계정으로 로그인하면 컴퓨터·폰 등 다른 기기와 공부 기록을 합칠 수 있어요. 「지금 동기화」를 누를 때만 인터넷을 쓰고, 문제 내용은 올리지 않아요. 클라우드 백업 없이도 이 기기에서는 그대로 쓸 수 있어요.'),
       h('button', { class: 'btn primary', onclick: cloudLogin }, '구글로 로그인'));
   }
   return h('section', { class: 'card' },
@@ -1088,8 +1087,7 @@ function cloudCard() {
     h('p', { class: 'sub' }, c.lastSync ? `마지막 동기화: ${fmt(c.lastSync)}` : '아직 동기화한 적이 없어요.'),
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn primary', disabled: !!S.syncing, onclick: cloudSync }, icon('upload', 18), S.syncing ? '동기화 중…' : '지금 동기화'),
-      h('button', { class: 'link subtle-link', onclick: cloudLogout }, '로그아웃')),
-    h('p', { class: 'sub' }, '같은 문제는 더 최근에 평가한 기록으로 합쳐져요. 다른 기기에서도 같은 계정으로 로그인해 동기화하세요.'));
+      h('button', { class: 'link subtle-link', onclick: cloudLogout }, '로그아웃')));
 }
 
 /* ---------- 설정 ---------- */
@@ -1114,7 +1112,6 @@ function settingsView() {
   });
   page.append(h('section', { class: 'card' },
     h('h2', {}, '덱'),
-    h('p', { class: 'sub' }, 'JSON(flashdeck) 또는 CSV 파일을 이 기기로 가져와요. 같은 제목의 덱을 다시 가져오면 진행 기록은 그대로 유지돼요.'),
     importButton(),
     S.decks.map((d) => h('div', { class: 'deckrow' },
       h('div', {}, h('div', { class: 'cat-name' }, d.title), h('div', { class: 'sub' }, `${d.cards.length}장`)),
@@ -1152,14 +1149,16 @@ function settingsView() {
     h('p', { class: 'sub' }, S.lastBackup ? `마지막 백업: ${fmt(S.lastBackup)}` : '아직 백업한 적이 없어요.'),
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn primary', onclick: exportBackup }, icon('download', 18), '백업 내보내기'),
-      fileInput, h('button', { class: 'btn', onclick: () => fileInput.click() }, icon('upload', 18), '백업에서 복원')),
-    h('p', { class: 'sub' }, '백업 파일에는 덱과 진행 기록이 모두 들어 있어요. 기기를 바꾸거나 브라우저 데이터를 지우기 전에 받아 두세요.')));
+      fileInput, h('button', { class: 'btn', onclick: () => fileInput.click() }, icon('upload', 18), '백업에서 복원'))));
 
-  page.append(h('section', { class: 'card' },
-    h('h2', {}, '저장소 상태'),
-    h('p', {}, S.dbOk ? '저장소: 사용 가능' : '저장소: 사용할 수 없음 (진행이 저장되지 않아요)'),
-    h('p', {}, S.persisted === true ? '영구 저장: 허용됨' : S.persisted === false ? '영구 저장: 허용되지 않음 (브라우저가 공간이 부족할 때 데이터를 지울 수 있어요)' : '영구 저장: 확인할 수 없음'),
-    navigator.storage?.persist && S.persisted !== true ? h('button', { class: 'btn', onclick: requestPersist }, '영구 저장 요청') : null));
+  // 저장소 상태: 저장이 안 되거나 영구 저장이 거부됐을 때만 보여 줌 (정상일 땐 숨김)
+  if (!S.dbOk || S.persisted === false) {
+    page.append(h('section', { class: 'card warn' },
+      h('h2', {}, '저장소 상태'),
+      !S.dbOk ? h('p', {}, '이 브라우저에서는 공부 기록이 저장되지 않아요. 사생활 보호 모드인지 확인해 주세요.') : null,
+      S.dbOk && S.persisted === false ? h('p', {}, '영구 저장이 허용되지 않아, 폰 공간이 부족하면 기록이 지워질 수 있어요. 백업을 받아 두세요.') : null,
+      S.dbOk && navigator.storage?.persist ? h('button', { class: 'btn', onclick: requestPersist }, '영구 저장 요청') : null));
+  }
 
   page.append(h('section', { class: 'card' },
     h('h2', {}, '복습 주기'),
